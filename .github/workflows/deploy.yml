@@ -6,12 +6,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Let a queued deploy wait for the one in flight rather than cancelling it, so
-# a finished run always matches the newest commit on master.
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
@@ -20,14 +14,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
-          # Vitest asks for ^22.12 || ^24 || >=26, and the rest of the
-          # toolchain wants 20.19 or newer. 24 is the current LTS and clears
-          # all of it with room to spare.
+          # Vitest asks for ^22.12 || ^24 || >=26, @firebase/rules-unit-testing
+          # for 24.12 or newer. 24 is the current LTS and clears all of it.
           node-version: 24
           cache: npm
+
+      # The Realtime Database emulator is a Java program.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
 
       - run: npm ci
 
@@ -36,6 +37,11 @@ jobs:
 
       - name: Test
         run: npm test
+
+      # The security rules, and the services through the real SDK, against
+      # the database emulator. A `demo-` project needs no credentials.
+      - name: Test against the database emulator
+        run: npm run test:emulator
 
       # `npm run build` type checks again; this is the bundle on its own.
       - name: Build
@@ -51,6 +57,13 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    # Here rather than on the whole workflow: one group shared with pull
+    # requests let a pull request's run cancel a deploy waiting in the queue.
+    # A queued deploy waits for the one in flight, so a finished run always
+    # matches the newest commit on master.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write

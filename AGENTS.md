@@ -11,7 +11,8 @@ setup, which is worth reading first.
   and dark), `main.ts`, `404.html`, and `public/` with the icons and the web
   app manifest.
 - `firebase/database.rules.json` - the security rules, pasted into the console
-  by hand. Not deployed by anything.
+  by hand. Not deployed by anything. `firebase.json` names them only so the
+  emulator loads them; `firebase/database.rules.test.ts` tests them.
 - `src/services/` - plain classes, most of them with no DOM and no Fudgel.
   `firebase.service.ts` is the only file that imports the SDK;
   `config.service.ts` holds the connection, `event.service.ts` and
@@ -36,6 +37,8 @@ setup, which is worth reading first.
 npm start        # dev server on http://localhost:1976/attendance-tracker/
 npm test         # Vitest under Node, once
 npm run test:watch
+npm run test:coverage
+npm run test:emulator  # rules + services against the RTDB emulator (Java 21+)
 npm run typecheck
 npm run build    # type check, then build to dist/
 npm run preview  # serve the build
@@ -54,7 +57,16 @@ npm run preview  # serve the build
   deleting your last event would empty the group and be refused. And only the
   shapes this app writes are accepted, which keeps the database from being
   used as a stranger's file store. Changing any of these means re-checking the
-  others; the README documents what each one buys.
+  others; the README documents what each one buys. A fourth: a person must
+  have `display` and a roster's event must exist, so a write racing a delete
+  on another phone is refused instead of leaving a fragment behind -- which
+  is why `fromBackup` rebuilds records rather than writing a file back as
+  found. `npm run test:emulator` checks all of it.
+- **The length caps live in two places.** `NAME_MAX` and `ANSWER_MAX` in
+  `src/config.ts` match the rules, so a long name gets a real message instead
+  of "permission denied"; `config.test.ts` fails if they drift. Imports clamp
+  to them, and `safeHeading` swaps the characters a database key cannot hold
+  (`. # $ [ ] /`) for full-width look-alikes.
 - **Attendance is never kept on the device.** There is no offline mode and no
   queue: a tap that cannot reach the database is not recorded and the screen
   says so. With shared data this matters more than it did, because a queued
@@ -139,6 +151,12 @@ Everything else is pure and tested directly: the stored-record readers
 route parsing, connection parsing and the share round trip, import and export
 including column order and formula escaping, and a real `.xlsx` written and
 read back through the libraries' Node entry points.
+
+**The emulator suites** (`npm run test:emulator`, run in CI) are the one
+place the real SDK is used: `firebase/database.rules.test.ts` for the rules,
+and `src/services/services.emulator.test.ts` for the services writing
+through `FirebaseService`. They are excluded from `npm test` so that stays
+fast and needs no Java. Use invented group ids only.
 
 What that leaves for a person: realtime between two windows, the download
 itself, and the camera scanner. Those are checked by hand against a live

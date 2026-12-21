@@ -94,6 +94,13 @@ They are longer than you might expect, and each part is doing a job:
 * **Only the shapes this app writes are accepted** — events, rosters and that
   marker, with names and values capped in length. Anything else is refused,
   which stops the database being used as somebody's free file store.
+* **Nothing is left half-written.** A person needs a name and a roster needs
+  its event. A tap that lands just after another phone deleted that person,
+  or an import into an event somebody has just deleted, is refused rather
+  than leaving behind a fragment the app can never show.
+
+The rules only change what new writes may do, so publishing a newer version
+over an older one is safe; nothing already stored is touched.
 
 What all this protects, and what it does not, is under
 [Who can see your data](#who-can-see-your-data).
@@ -140,10 +147,16 @@ Exporting the roster gives that sheet back, columns in the same order.
 Exporting the **attendance report** gives the same sheet with one extra
 column at the front saying `Yes` or `No` for each person.
 
-Both are offered as CSV. Import accepts CSV or XLSX. Every cell is written as
+Both are offered as CSV or Excel (XLSX). Import accepts either. Every cell is written as
 text, so `007` stays `007` and a name like `3-4` is not turned into a date,
 and a name beginning `=`, `+`, `-` or `@` is escaped so a spreadsheet shows it
 rather than running it.
+
+The database sets a few limits, and an import fits the file to them rather
+than failing, saying what it changed: names and headings are cut at 200
+characters and other cells at 500, and the characters `. # $ [ ] /` in a
+heading — which the database cannot store as a key — become their
+full-width look-alikes, so `Phone #` comes back as `Phone ＃`.
 
 Nothing forces you to use a file at all — people can be added by hand on the
 manage-people screen, and a group that never imports anything works fine.
@@ -201,7 +214,7 @@ GET    /groups/short.json                  -> 401 Permission denied
 PUT    /groups/<id>/events/e1.json         -> 200
 PUT    /groups/<id>/roster/e1/p1.json      -> 200
 DELETE /groups/<id>/events/e1.json         -> 200   (your last event is fine)
-DELETE /groups/<id>.json                   -> 401   (one call cannot wipe it)
+DELETE /groups/<id>.json                   -> 401   (cannot be deleted outright)
 PUT    /groups/<id>/junk.json              -> 401   (shape is enforced)
 ```
 
@@ -215,6 +228,11 @@ Two limits worth knowing:
   a poor place to dump files; if the address ever does get attention,
   [App Check](https://firebase.google.com/docs/app-check) proves a request
   came from your app and shuts the door entirely.
+* **"A write may not empty a group" stops accidents, not somebody holding
+  the key.** A stray DELETE is refused, but a single write that replaces the
+  group with something small is allowed — restoring a backup is exactly
+  that — so anyone with the QR code can still erase the group's contents.
+  The backup file is the protection against that, not the rules.
 * **A group cannot be deleted from inside the app**, because that is the same
   rule that stops one request erasing everything. Abandoning a group means
   forgetting it; genuinely removing the data means deleting the node in the
@@ -253,6 +271,8 @@ npm install
 npm start        # dev server on http://localhost:1976/attendance-tracker/
 npm test         # Vitest, once
 npm run test:watch
+npm run test:coverage
+npm run test:emulator  # rules and services against the database emulator
 npm run typecheck
 npm run build    # type check, then build to dist/
 npm run preview  # serve the build
@@ -264,8 +284,27 @@ screen is testable without a browser. The one file that talks to Firebase is
 deliberately thin, because a WebSocket cannot be faked the way a `fetch` can;
 everything worth asserting lives in pure code beside it.
 
+`npm run test:emulator` starts the Firebase Realtime Database emulator with
+`firebase/database.rules.json` loaded and runs two suites against it:
+`firebase/database.rules.test.ts`, which checks what the rules allow and
+refuse, and `src/services/services.emulator.test.ts`, which drives the real
+services through the real SDK so a rules change that breaks one of the app's
+own writes fails there. It needs Java 21 or newer, and uses a `demo-` project
+id, so no Firebase account or credentials are involved. CI runs it on every
+push and pull request.
+
+`firebase.json` exists for the emulator. It does name the rules file, so
+`npx firebase deploy --only database --project <your-project>` would publish
+the rules from the command line, but nothing runs that for you; pasting them
+into the console as above works just as well.
+
 Regenerating icons
 ------------------
 
 `site/public/icon.svg` is the source. After changing it, run
 `npm run generate-pwa-assets` and commit the PNGs it writes next to it.
+
+License
+-------
+
+MIT. See [`LICENSE`](LICENSE).

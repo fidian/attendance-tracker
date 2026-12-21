@@ -28,27 +28,32 @@
         "reinstall": "rm -rf node_modules package-lock.json && npm install",
         "start": "vite",
         "test": "vitest run",
+        "test:coverage": "vitest run --coverage",
+        "test:emulator": "firebase emulators:exec --only database --project demo-attendance \"vitest run --config vitest.emulator.config.ts\"",
         "test:watch": "vitest",
         "typecheck": "tsc"
     },
     "dependencies": {
         "@tofandel/qrcode-svg": "^1.2.0",
         "@undecaf/zbar-wasm": "^0.11.0",
-        "firebase": "^13.2.0",
-        "fudgel": "^4.0.0",
-        "read-excel-file": "^9.3.14",
-        "write-excel-file": "^4.1.1"
+        "firebase": "^13.5.1",
+        "fudgel": "^4.1.1",
+        "read-excel-file": "^9.3.31",
+        "write-excel-file": "^4.1.21"
     },
     "devDependencies": {
-        "@types/node": "^26.6.6",
+        "@firebase/rules-unit-testing": "^6.0.0",
+        "@types/node": "^26.6.12",
         "@vite-pwa/assets-generator": "^2.0.0",
-        "typescript": "^7.0.2",
-        "vite": "^8.3.7",
-        "vitest": "^5.1.0"
+        "@vitest/coverage-v8": "^5.1.2",
+        "firebase-tools": "^16.0.1",
+        "typescript": "^7.1.2",
+        "vite": "^8.4.5",
+        "vitest": "^5.1.2"
     },
     "allowScripts": {
-        "@firebase/util@1.15.3": true,
-        "esbuild@0.28.2": true,
-        "protobufjs@7.6.6": true
+        "protobufjs@7.6.6": true,
+        "@firebase/util@1.15.4": true,
+        "re2": false
     }
 }

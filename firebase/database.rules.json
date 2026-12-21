@@ -12,6 +12,7 @@
 
                 "events": {
                     "$eventId": {
+                        ".validate": "newData.hasChildren(['name', 'createdAt'])",
                         "name": {
                             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
                         },
@@ -27,7 +28,9 @@
 
                 "roster": {
                     "$eventId": {
+                        ".validate": "newData.parent().parent().child('events').child($eventId).exists()",
                         "$personId": {
+                            ".validate": "newData.hasChild('display')",
                             "display": {
                                 ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
                             },
