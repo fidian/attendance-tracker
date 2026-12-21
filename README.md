@@ -289,7 +289,7 @@ everything worth asserting lives in pure code beside it.
 `firebase/database.rules.test.ts`, which checks what the rules allow and
 refuse, and `src/services/services.emulator.test.ts`, which drives the real
 services through the real SDK so a rules change that breaks one of the app's
-own writes fails there. It needs Java 21 or newer, and uses a `demo-` project
+own writes fails there. It needs Java 25 or newer, and uses a `demo-` project
 id, so no Firebase account or credentials are involved. CI runs it on every
 push and pull request.
 

@@ -38,7 +38,7 @@ npm start        # dev server on http://localhost:1976/attendance-tracker/
 npm test         # Vitest under Node, once
 npm run test:watch
 npm run test:coverage
-npm run test:emulator  # rules + services against the RTDB emulator (Java 21+)
+npm run test:emulator  # rules + services against the RTDB emulator (Java 25+)
 npm run typecheck
 npm run build    # type check, then build to dist/
 npm run preview  # serve the build
