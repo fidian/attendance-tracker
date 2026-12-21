@@ -136,6 +136,19 @@ describe('serializeConnection / deserializeConnection', () => {
             deserializeConnection(`#db=${encodeURIComponent(URL_US)}&g=short`)
         ).toBeNull();
     });
+
+    /**
+     * The bug: `decodeURIComponent` throws on a stray `%`, and this runs
+     * during start-up, so one mangled link left the app blank on every
+     * reload until somebody edited the address bar by hand.
+     */
+    it('refuses malformed percent-encoding instead of throwing', () => {
+        expect(() => deserializeConnection('#db=%E0&g=%zz')).not.toThrow();
+        expect(deserializeConnection('#db=%E0&g=%zz')).toBeNull();
+        expect(
+            deserializeConnection(`#db=${encodeURIComponent(URL_US)}&g=${GROUP}%`)
+        ).toBeNull();
+    });
 });
 
 describe('ConfigService', () => {

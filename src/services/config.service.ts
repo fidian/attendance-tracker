@@ -82,7 +82,17 @@ export const deserializeConnection = (hash: string): Connection | null => {
     const read = (key: string) => {
         const match = new RegExp(`(?:^|[#&?])${key}=([^&#]+)`).exec(text);
 
-        return match ? decodeURIComponent(match[1]) : '';
+        if (!match) {
+            return '';
+        }
+
+        // A stray `%` in a pasted or scanned link would otherwise throw
+        // during start-up and leave the app blank on every reload.
+        try {
+            return decodeURIComponent(match[1]);
+        } catch (_ignore) {
+            return '';
+        }
     };
     const databaseUrl = normalizeDatabaseUrl(read(CONFIG_HASH_KEY));
     const connection = { databaseUrl: databaseUrl || '', groupId: read(GROUP_HASH_KEY) };
