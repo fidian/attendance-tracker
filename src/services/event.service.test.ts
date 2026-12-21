@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { NAME_MAX } from '../config';
 import {
     byNewest,
+    checkEventName,
     defaultEventName,
     toEvent,
     toEvents,
@@ -126,5 +128,22 @@ describe('defaultEventName', () => {
             '2026-01-03 M',
             '2026-11-08 M',
         ]);
+    });
+});
+
+describe('checkEventName', () => {
+    it('trims', () => {
+        expect(checkEventName('  Meeting ')).toBe('Meeting');
+    });
+
+    it('refuses an empty name', () => {
+        expect(() => checkEventName('   ')).toThrow(/needs a name/);
+    });
+
+    it('says when a name is longer than the database accepts', () => {
+        expect(() => checkEventName('x'.repeat(NAME_MAX + 1))).toThrow(
+            `at most ${NAME_MAX}`
+        );
+        expect(checkEventName('x'.repeat(NAME_MAX))).toHaveLength(NAME_MAX);
     });
 });

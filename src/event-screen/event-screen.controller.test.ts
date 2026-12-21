@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { EventScreenComponent } from './event-screen.controller';
+import { NAME_MAX } from '../config';
+import {
+    copyName,
+    EventScreenComponent,
+    importNotice,
+} from './event-screen.controller';
 
 /**
  * The menu is the only way to reach most of this screen, and an item with no
@@ -47,5 +52,41 @@ describe('the event menu', () => {
 
     it('ignores an id it does not know', () => {
         expect(() => screen.onMenu('nonsense')).not.toThrow();
+    });
+});
+
+describe('copyName', () => {
+    it('adds the suffix', () => {
+        expect(copyName('Meeting')).toBe('Meeting (copy)');
+    });
+
+    /** Copying an event with a long name used to be refused by the rules. */
+    it('stays within the length the database accepts', () => {
+        const name = copyName('x'.repeat(NAME_MAX));
+
+        expect(name).toHaveLength(NAME_MAX);
+        expect(name.endsWith(' (copy)')).toBe(true);
+    });
+});
+
+describe('importNotice', () => {
+    const clean = { duplicateColumns: [], renamedColumns: [], truncated: 0 };
+
+    it('says how many came in', () => {
+        expect(importNotice(1, 0, clean)).toBe('Imported 1 person.');
+    });
+
+    it('mentions everything it had to change', () => {
+        const text = importNotice(3, 2, {
+            duplicateColumns: ['Dept'],
+            renamedColumns: ['Phone #'],
+            truncated: 1,
+        });
+
+        expect(text).toContain('Imported 3 people.');
+        expect(text).toContain('2 past the limit');
+        expect(text).toContain('repeated heading: Dept');
+        expect(text).toContain('cannot store: Phone #');
+        expect(text).toContain('Shortened 1 cell that was too long.');
     });
 });

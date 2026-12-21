@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { ANSWER_MAX, NAME_MAX } from '../config';
 import {
     byDisplay,
+    checkPerson,
     extraFields,
     forCopy,
     fromPerson,
@@ -282,5 +284,35 @@ describe('trimExtra', () => {
 
     it('is empty when nothing was typed', () => {
         expect(trimExtra(['Dept'], {})).toEqual({});
+    });
+});
+
+describe('checkPerson', () => {
+    it('returns the name to store', () => {
+        expect(checkPerson({ display: '  Ada   L. ', extra: {} })).toBe('Ada L.');
+    });
+
+    it('refuses an empty name', () => {
+        expect(() => checkPerson({ display: ' ', extra: {} })).toThrow(
+            /needs a name/
+        );
+    });
+
+    /** The rules would refuse these with a bare "permission denied". */
+    it('says when a name is longer than the database accepts', () => {
+        expect(() =>
+            checkPerson({ display: 'x'.repeat(NAME_MAX + 1), extra: {} })
+        ).toThrow(`at most ${NAME_MAX}`);
+        expect(checkPerson({ display: 'x'.repeat(NAME_MAX), extra: {} }))
+            .toHaveLength(NAME_MAX);
+    });
+
+    it('names the answer that is too long', () => {
+        expect(() =>
+            checkPerson({
+                display: 'Ada',
+                extra: { Dept: 'Law', Notes: 'x'.repeat(ANSWER_MAX + 1) },
+            })
+        ).toThrow(/^Notes can be at most/);
     });
 });

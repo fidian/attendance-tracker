@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DOCS, PROJECT_URL } from './config';
+import { ANSWER_MAX, DOCS, NAME_MAX, PROJECT_URL } from './config';
 
 /** GitHub's heading anchors: lowercased, punctuation dropped, spaces dashed. */
 const slug = (heading: string) =>
@@ -60,5 +60,30 @@ describe('DOCS', () => {
         for (const url of Object.values(DOCS)) {
             expect(url.startsWith(`${PROJECT_URL}#`)).toBe(true);
         }
+    });
+});
+
+describe('length limits', () => {
+    const rules = readFileSync(
+        new URL('../firebase/database.rules.json', import.meta.url),
+        'utf8'
+    );
+    const caps = (text: string) =>
+        [...text.matchAll(/length <= (\d+)/g)].map(match => Number(match[1]));
+
+    /**
+     * The app checks lengths itself so a long name gets a real message. If
+     * the two disagree, either the app refuses what the database would take
+     * or the database refuses what the app let through, and the second shows
+     * up as an unexplained "permission denied".
+     */
+    it('match the caps in the database rules', () => {
+        expect(new Set(caps(rules))).toEqual(new Set([NAME_MAX, ANSWER_MAX]));
+    });
+
+    it('cap answers in the rules at ANSWER_MAX and nothing else', () => {
+        const extra = /"extra"[\s\S]*?length <= (\d+)/.exec(rules);
+
+        expect(Number(extra?.[1])).toBe(ANSWER_MAX);
     });
 });

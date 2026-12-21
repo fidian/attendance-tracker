@@ -6,6 +6,17 @@
 export const ROSTER_LIMIT = 1000;
 
 /**
+ * The longest event name, person name or column heading the database rules
+ * accept. Checked here first so a long one gets a message that says so,
+ * rather than the rules' bare "permission denied". `config.test.ts` fails if
+ * this drifts from `firebase/database.rules.json`.
+ */
+export const NAME_MAX = 200;
+
+/** The longest answer to one of a roster's questions; see `NAME_MAX`. */
+export const ANSWER_MAX = 500;
+
+/**
  * Bumped whenever the shape of anything below changes. On start-up a stored
  * version that is not this one wipes every key in `STORAGE_KEYS`, so an app
  * that has been upgraded never reads a record written to an older shape.

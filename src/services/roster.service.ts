@@ -1,7 +1,7 @@
 import { di } from '../di';
 import { ConfigService } from './config.service';
 import { FirebaseService } from './firebase.service';
-import { ROSTER_LIMIT } from '../config';
+import { ANSWER_MAX, NAME_MAX, ROSTER_LIMIT } from '../config';
 
 export interface Person {
     id: string;
@@ -155,6 +155,35 @@ export const trimExtra = (
 };
 
 /**
+ * The same checks the rules make, done first so a long name or answer gets a
+ * message that says so instead of "permission denied". Returns the display
+ * name to store.
+ */
+export const checkPerson = (
+    person: Pick<Person, 'display' | 'extra'>
+): string => {
+    const display = normalizeName(person.display);
+
+    if (!display) {
+        throw new Error('A person needs a name.');
+    }
+
+    if (display.length > NAME_MAX) {
+        throw new Error(`A name can be at most ${NAME_MAX} characters.`);
+    }
+
+    for (const [field, value] of Object.entries(person.extra)) {
+        if (value.length > ANSWER_MAX) {
+            throw new Error(
+                `${field} can be at most ${ANSWER_MAX} characters.`
+            );
+        }
+    }
+
+    return display;
+};
+
+/**
  * Keeps the roster the screen is showing, updated one child at a time.
  *
  * This is where the live updates land, and it is pure so it can be tested
@@ -249,12 +278,8 @@ export class RosterService {
         });
     }
 
-    add(eventId: string, person: NewPerson): Promise<string> {
-        const display = normalizeName(person.display);
-
-        if (!display) {
-            return Promise.reject(new Error('A person needs a name.'));
-        }
+    async add(eventId: string, person: NewPerson): Promise<string> {
+        const display = checkPerson(person);
 
         return this._firebaseService.append(
             this._path(eventId),
@@ -267,16 +292,12 @@ export class RosterService {
      * out of the write on purpose: it belongs to the tap, and a form saved
      * from a stale screen would otherwise undo somebody else's mark.
      */
-    update(
+    async update(
         eventId: string,
         personId: string,
         person: Pick<Person, 'display' | 'extra'>
     ): Promise<void> {
-        const display = normalizeName(person.display);
-
-        if (!display) {
-            return Promise.reject(new Error('A person needs a name.'));
-        }
+        const display = checkPerson(person);
 
         return this._firebaseService.writeMany(this._path(eventId, personId), {
             display,

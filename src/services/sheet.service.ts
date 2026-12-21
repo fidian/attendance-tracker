@@ -1,7 +1,8 @@
 import { parseCsv } from './csv.service';
-import { ROSTER_LIMIT } from '../config';
+import { ANSWER_MAX, NAME_MAX, ROSTER_LIMIT } from '../config';
+import { toEvent } from './event.service';
 import type { NewPerson, Person } from './roster.service';
-import { normalizeName } from './roster.service';
+import { fromPerson, normalizeName, toPerson } from './roster.service';
 
 export interface SheetImport {
     people: NewPerson[];
@@ -9,6 +10,10 @@ export interface SheetImport {
     columns: string[];
     /** Headings seen more than once; the later one is dropped. */
     duplicateColumns: string[];
+    /** Headings changed so the database can store them, as they were. */
+    renamedColumns: string[];
+    /** Cells cut down to the length the database accepts. */
+    truncated: number;
     /** Rows past the limit, left out. */
     dropped: number;
 }
@@ -78,6 +83,30 @@ export const reportToRows = (
 };
 
 /**
+ * Stand-ins for the characters Realtime Database refuses in a key. A heading
+ * becomes the key each answer is stored under, so a sheet with a `Phone #`
+ * or `Dept/Unit` column used to fail the whole import with the SDK's
+ * "invalid key" error. The full-width forms read the same in an export.
+ */
+const KEY_LOOKALIKES: Record<string, string> = {
+    '.': '\uff0e',
+    '#': '\uff03',
+    $: '\uff04',
+    '[': '\uff3b',
+    ']': '\uff3d',
+    '/': '\uff0f',
+};
+
+/** A heading the database will take as a key, and the rules as a column. */
+export const safeHeading = (name: string) =>
+    name
+        // Control characters are refused in keys too, and are never wanted.
+        .replace(/[\u0000-\u001f\u007f]/g, '')
+        .replace(/[.#$[\]/]/g, c => KEY_LOOKALIKES[c])
+        .slice(0, NAME_MAX)
+        .trim();
+
+/**
  * The first column is the display name; every other column is remembered and
  * handed back on export but never shown. A heading seen twice would collapse
  * into one key, so the repeat is dropped and reported rather than silently
@@ -87,7 +116,18 @@ export const rowsToPeople = (rows: string[][]): SheetImport => {
     const [header = [], ...body] = rows;
     const columns: string[] = [];
     const duplicateColumns: string[] = [];
+    const renamedColumns: string[] = [];
     const used = new Set<string>();
+    let truncated = 0;
+    const clamp = (value: string, max: number) => {
+        if (value.length <= max) {
+            return value;
+        }
+
+        truncated += 1;
+
+        return value.slice(0, max).trim();
+    };
     const indexOfColumn = new Map<number, string>();
 
     header.forEach((raw, index) => {
@@ -95,10 +135,15 @@ export const rowsToPeople = (rows: string[][]): SheetImport => {
             return;
         }
 
-        const name = unescapeCell((raw || '').trim());
+        const original = unescapeCell((raw || '').trim());
+        const name = safeHeading(original);
 
         if (!name) {
             return;
+        }
+
+        if (name !== original) {
+            renamedColumns.push(original);
         }
 
         if (used.has(name.toLowerCase())) {
@@ -117,11 +162,17 @@ export const rowsToPeople = (rows: string[][]): SheetImport => {
             const extra: Record<string, string> = {};
 
             for (const [index, column] of indexOfColumn) {
-                extra[column] = unescapeCell((row[index] ?? '').trim());
+                extra[column] = clamp(
+                    unescapeCell((row[index] ?? '').trim()),
+                    ANSWER_MAX
+                );
             }
 
             return {
-                display: normalizeName(unescapeCell((row[0] ?? '').trim())),
+                display: clamp(
+                    normalizeName(unescapeCell((row[0] ?? '').trim())),
+                    NAME_MAX
+                ),
                 extra,
                 present: false,
             };
@@ -132,6 +183,8 @@ export const rowsToPeople = (rows: string[][]): SheetImport => {
         people: all.slice(0, ROSTER_LIMIT),
         columns,
         duplicateColumns,
+        renamedColumns,
+        truncated,
         dropped: Math.max(0, all.length - ROSTER_LIMIT),
     };
 };
@@ -166,14 +219,53 @@ export const fromBackup = (raw: unknown): Backup | null => {
         return null;
     }
 
+    const rawRoster =
+        backup.roster && typeof backup.roster === 'object'
+            ? (backup.roster as Record<string, unknown>)
+            : {};
+    const events: Record<string, unknown> = {};
+    const roster: Record<string, unknown> = {};
+
+    // Rebuilt record by record in the shape the app writes, rather than
+    // written back as found. The rules refuse a roster whose event is gone
+    // and a person with no name, and a database used before they did may
+    // hold both; one such leftover would otherwise fail the whole restore.
+    for (const [id, raw] of Object.entries(backup.events)) {
+        const event = toEvent(id, raw);
+
+        if (!event) {
+            continue;
+        }
+
+        events[id] = {
+            name: event.name,
+            columns: event.columns,
+            createdAt: event.createdAt,
+        };
+
+        const people = rawRoster[id];
+        const kept: Record<string, unknown> = {};
+
+        if (people && typeof people === 'object') {
+            for (const [personId, value] of Object.entries(people)) {
+                const person = toPerson(personId, value);
+
+                if (person) {
+                    kept[personId] = fromPerson(person);
+                }
+            }
+        }
+
+        if (Object.keys(kept).length) {
+            roster[id] = kept;
+        }
+    }
+
     return {
         version: 1,
         exportedAt: typeof backup.exportedAt === 'string' ? backup.exportedAt : '',
-        events: backup.events as Record<string, unknown>,
-        roster:
-            backup.roster && typeof backup.roster === 'object'
-                ? (backup.roster as Record<string, unknown>)
-                : {},
+        events,
+        roster,
     };
 };
 

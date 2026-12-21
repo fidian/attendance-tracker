@@ -3,6 +3,7 @@
  * See AGENTS.md.
  */
 import { di } from '../di';
+import { NAME_MAX } from '../config';
 import { plural } from '../services/text';
 import { EventService, type AttendanceEvent } from '../services/event.service';
 import { NavigationService } from '../services/navigation.service';
@@ -17,12 +18,54 @@ import {
     rosterToRows,
     rowsToPeople,
     SheetService,
+    type SheetImport,
 } from '../services/sheet.service';
 import type { MenuItem } from '../app-menu/app-menu.component';
 
 export type EventView = 'list' | 'rename' | 'confirm-delete';
 
 const TOAST_MS = 4000;
+
+/** What an import says it did, including anything it had to change. */
+export const importNotice = (
+    imported: number,
+    dropped: number,
+    result: Pick<SheetImport, 'duplicateColumns' | 'renamedColumns' | 'truncated'>
+) => {
+    const parts = [`Imported ${plural(imported, 'person', 'people')}.`];
+
+    if (dropped) {
+        parts.push(`${dropped} past the limit were left out.`);
+    }
+
+    if (result.duplicateColumns.length) {
+        parts.push(
+            `Ignored a repeated heading: ${result.duplicateColumns.join(', ')}.`
+        );
+    }
+
+    if (result.renamedColumns.length) {
+        parts.push(
+            `Adjusted headings the database cannot store: ${result.renamedColumns.join(', ')}.`
+        );
+    }
+
+    if (result.truncated) {
+        parts.push(
+            `Shortened ${plural(result.truncated, 'cell', 'cells')} that ${
+                result.truncated === 1 ? 'was' : 'were'
+            } too long.`
+        );
+    }
+
+    return parts.join(' ');
+};
+
+const COPY_SUFFIX = ' (copy)';
+
+/** Room is made for the suffix, so copying a long name cannot fail. */
+export const copyName = (name: string) =>
+    `${name.slice(0, NAME_MAX - COPY_SUFFIX.length).trim()}${COPY_SUFFIX}`;
 
 export class EventScreenComponent {
     private _eventService = di(EventService);
@@ -239,7 +282,7 @@ export class EventScreenComponent {
 
         try {
             const id = await this._eventService.create(
-                `${this.event.name} (copy)`,
+                copyName(this.event.name),
                 this.event.columns
             );
             await this._rosterService.replaceAll(id, forCopy(this.people));
@@ -342,34 +385,12 @@ export class EventScreenComponent {
             this.event = this.event
                 ? { ...this.event, columns: result.columns }
                 : null;
-            this._showToast(
-                this._importNotice(result.people.length, dropped, result.duplicateColumns)
-            );
+            this._showToast(importNotice(result.people.length, dropped, result));
         } catch (error) {
             this.error = this._message(error);
         }
 
         this.busy = false;
-    }
-
-    private _importNotice(
-        imported: number,
-        dropped: number,
-        duplicates: string[]
-    ) {
-        const parts = [`Imported ${plural(imported, 'person', 'people')}.`];
-
-        if (dropped) {
-            parts.push(`${dropped} past the limit were left out.`);
-        }
-
-        if (duplicates.length) {
-            parts.push(
-                `Ignored a repeated heading: ${duplicates.join(', ')}.`
-            );
-        }
-
-        return parts.join(' ');
     }
 
     private _message(error: unknown) {

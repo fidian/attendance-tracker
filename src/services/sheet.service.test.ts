@@ -8,11 +8,13 @@ import {
     rosterToRows,
     rowsToPeople,
     safeFilename,
+    safeHeading,
     toBackup,
     toCsv,
     unescapeCell,
 } from './sheet.service';
 import { parseCsv } from './csv.service';
+import { ANSWER_MAX, NAME_MAX } from '../config';
 import type { Person } from './roster.service';
 
 const person = (
@@ -232,9 +234,47 @@ describe('the full CSV round trip', () => {
 
 describe('backup', () => {
     it('round trips', () => {
-        const backup = toBackup({ e1: { name: 'M' } }, { e1: { p1: {} } });
+        const backup = toBackup(
+            { e1: { name: 'M', columns: ['Dept'], createdAt: 5 } },
+            {
+                e1: {
+                    p1: { display: 'Ada', extra: { Dept: 'Law' }, present: true },
+                },
+            }
+        );
 
         expect(fromBackup(JSON.parse(JSON.stringify(backup)))).toEqual(backup);
+    });
+
+    /**
+     * The rules now refuse a roster whose event is gone and a person with
+     * no name. A database used before they did can hold both -- a tap that
+     * landed just after somebody deleted the person or the event -- and one
+     * such leftover in a backup would fail the whole restore.
+     */
+    it('leaves out what the database rules would refuse', () => {
+        const restored = fromBackup({
+            version: 1,
+            events: {
+                e1: { name: 'Kept' },
+                e2: { columns: ['ghost'] },
+            },
+            roster: {
+                e1: {
+                    p1: { display: 'Ada', present: true },
+                    p2: { present: true },
+                },
+                e2: { p3: { display: 'Orphan' } },
+                gone: { p4: { display: 'Orphan too' } },
+            },
+        });
+
+        expect(restored?.events).toEqual({
+            e1: { name: 'Kept', columns: [], createdAt: 0 },
+        });
+        expect(restored?.roster).toEqual({
+            e1: { p1: { display: 'Ada', extra: {}, present: true } },
+        });
     });
 
     it('records when it was taken', () => {
@@ -306,5 +346,80 @@ describe('a hostile column heading', () => {
             'Display',
             "'+evil",
         ]);
+    });
+});
+
+describe('safeHeading', () => {
+    /**
+     * The bug: a heading becomes the key each answer is stored under, and
+     * Realtime Database refuses `. # $ [ ] /` in a key, so a sheet with a
+     * `Phone #` column failed the whole import with the SDK's "invalid key".
+     */
+    it('replaces every character a database key cannot hold', () => {
+        const heading = safeHeading('No. # $ [x] a/b');
+
+        expect(heading).not.toMatch(/[.#$[\]/]/);
+        expect(heading).toBe('No\uff0e \uff03 \uff04 \uff3bx\uff3d a\uff0fb');
+    });
+
+    it('drops control characters', () => {
+        expect(safeHeading('Dept\u0007\u007f')).toBe('Dept');
+    });
+
+    it('leaves an ordinary heading alone', () => {
+        for (const heading of ['Dept', 'First name', 'E-mail', "Parent's phone"]) {
+            expect(safeHeading(heading)).toBe(heading);
+        }
+    });
+
+    it('cuts a heading to the length the rules accept', () => {
+        expect(safeHeading('x'.repeat(NAME_MAX + 50))).toHaveLength(NAME_MAX);
+    });
+});
+
+describe('rowsToPeople and the database limits', () => {
+    it('stores a heading the database cannot take under a safe one, and says so', () => {
+        const result = rowsToPeople([
+            ['Display', 'Phone #', 'Dept'],
+            ['Ada', '555', 'Law'],
+        ]);
+
+        expect(result.columns).toEqual([safeHeading('Phone #'), 'Dept']);
+        expect(result.renamedColumns).toEqual(['Phone #']);
+        expect(Object.keys(result.people[0].extra)).toEqual(result.columns);
+    });
+
+    it('reads a renamed heading back the same way on the next import', () => {
+        const first = rowsToPeople([['Display', 'Dept/Unit'], ['Ada', 'A']]);
+        const again = rowsToPeople(rosterToRows(
+            first.people.map((p, i) => ({ ...p, id: `p${i}` })),
+            first.columns
+        ));
+
+        expect(again.columns).toEqual(first.columns);
+        expect(again.renamedColumns).toEqual([]);
+    });
+
+    /**
+     * A cell past the rules' cap used to fail the import as "the database
+     * refused that", which sent people off to check rules that were fine.
+     */
+    it('shortens what is too long, and counts it', () => {
+        const result = rowsToPeople([
+            ['Display', 'Notes'],
+            ['n'.repeat(NAME_MAX + 1), 'a'.repeat(ANSWER_MAX + 1)],
+            ['Ada', 'short'],
+        ]);
+
+        expect(result.people[0].display).toHaveLength(NAME_MAX);
+        expect(result.people[0].extra.Notes).toHaveLength(ANSWER_MAX);
+        expect(result.truncated).toBe(2);
+    });
+
+    it('reports nothing changed for an ordinary sheet', () => {
+        const result = rowsToPeople([['Display', 'Dept'], ['Ada', 'Law']]);
+
+        expect(result.renamedColumns).toEqual([]);
+        expect(result.truncated).toBe(0);
     });
 });

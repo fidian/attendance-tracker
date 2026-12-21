@@ -1,4 +1,5 @@
 import { di } from '../di';
+import { NAME_MAX } from '../config';
 import { ConfigService } from './config.service';
 import { FirebaseService } from './firebase.service';
 
@@ -77,6 +78,26 @@ export const defaultEventName = (
     )} ${suffix}`;
 };
 
+/**
+ * The same checks the rules make, done first so the message says what is
+ * wrong instead of "permission denied". Returns the name to store.
+ */
+export const checkEventName = (name: string) => {
+    const trimmed = name.trim();
+
+    if (!trimmed) {
+        throw new Error('An event needs a name.');
+    }
+
+    if (trimmed.length > NAME_MAX) {
+        throw new Error(
+            `An event name can be at most ${NAME_MAX} characters.`
+        );
+    }
+
+    return trimmed;
+};
+
 export class EventService {
     private _configService = di(ConfigService);
     private _firebaseService = di(FirebaseService);
@@ -107,11 +128,7 @@ export class EventService {
     }
 
     async create(name: string, columns: string[] = []): Promise<string> {
-        const trimmed = name.trim();
-
-        if (!trimmed) {
-            throw new Error('An event needs a name.');
-        }
+        const trimmed = checkEventName(name);
 
         // The group marker is what keeps a group alive once its last event is
         // deleted; the rules refuse a write that would empty a group.
@@ -127,12 +144,8 @@ export class EventService {
         });
     }
 
-    rename(id: string, name: string): Promise<void> {
-        const trimmed = name.trim();
-
-        if (!trimmed) {
-            return Promise.reject(new Error('An event needs a name.'));
-        }
+    async rename(id: string, name: string): Promise<void> {
+        const trimmed = checkEventName(name);
 
         return this._firebaseService.write(`${this._path(id)}/name`, trimmed);
     }
