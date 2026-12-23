@@ -55,5 +55,13 @@
         "protobufjs@7.6.6": true,
         "@firebase/util@1.15.4": true,
         "re2": false
+    },
+    "overrides": {
+        "archiver-utils": {
+            "glob": "^15.0.10"
+        },
+        "exegesis": {
+            "glob": "^15.0.10"
+        }
     }
 }
